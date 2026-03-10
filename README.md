@@ -1,147 +1,180 @@
 # Retail Data Warehouse — HybridJoin ETL Pipeline
 
-> Near-real-time data warehouse for retail analytics, using a custom HybridJoin algorithm for streaming ETL and a star schema for OLAP queries.
+> A near-real-time data warehouse implementation using the **HybridJoin** algorithm: concurrent producer-consumer threads stream, join, and load retail transaction data into a star schema optimized for OLAP analytics.
+
+[![Python](https://img.shields.io/badge/Python-3.7+-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org)
+[![MySQL](https://img.shields.io/badge/MySQL-5.7+-4479A1?style=flat-square&logo=mysql&logoColor=white)](https://www.mysql.com)
+[![Status](https://img.shields.io/badge/Status-Complete-22C55E?style=flat-square)]()
+
+---
 
 ## Overview
 
-This system solves the classic retail analytics challenge: consolidating fragmented transactional data from multiple sources into a unified, query-optimized structure. The solution implements a **streaming ETL pipeline** that enriches sales transactions with customer and product master data, then loads them into a star schema designed for fast analytical queries.
+This project implements a retail data warehouse for a large-scale transactional dataset (modelled on Walmart-style retail operations). The core innovation is a **custom HybridJoin algorithm** that processes streaming transaction data in real-time, enriching it with customer and product master data before loading into a denormalized star schema fact table.
 
-## System Context
+**Key Technical Challenges Solved:**
 
-**Data Sources:**
-- Point-of-Sale transaction stream (500K+ records)
-- Customer master data (5,800+ customers)
-- Product catalog with store/supplier metadata (3,600+ SKUs)
+- Joining streaming transactional data with in-memory master data at scale
+- Thread-safe concurrent producer-consumer architecture
+- Star schema design optimized for multi-dimensional OLAP queries
 
-**Consumers:**
-- BI dashboards (Power BI / Tableau)
-- Ad-hoc SQL queries from analysts
-- Scheduled business reports
+---
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    subgraph Data Sources
-        T[Transaction Stream]
-        C[Customer Master]
-        P[Product Master]
+    subgraph Sources
+        TXN[transactional_data.csv\n~550K rows]
+        CUST[customer_master_data.csv\n5,891 customers]
+        PROD[product_master_data.csv\n3,631 products]
     end
 
-    subgraph HybridJoin Engine
-        HT[Hash Table]
-        Q[FIFO Queue]
-        TH[Thread Pool]
+    subgraph HybridJoin Algorithm
+        PROD_THREAD[Producer Thread\nStreams transactions\ninto buffer]
+        JOIN_THREAD[Join Processor Thread\nIn-memory hash join\n+ disk partitioning]
     end
 
-    subgraph Star Schema DWH
-        F[fact_sales]
-        D1[dim_customer]
-        D2[dim_product]
-        D3[dim_date]
-        D4[dim_store]
-        D5[dim_supplier]
+    subgraph Star Schema DW
+        FACT[fact_sales]
+        DC[dim_customer]
+        DP[dim_product]
+        DD[dim_date]
+        DS[dim_store]
+        DSUP[dim_supplier]
     end
 
-    subgraph Analytics
-        BI[BI Dashboards]
-        SQL[OLAP Queries]
-    end
-
-    T --> TH
-    C --> HT
-    P --> HT
-    TH --> HT
-    HT --> Q
-    Q --> F
-    F --> BI
-    D1 --> BI
-    D2 --> BI
-    D3 --> SQL
-    D4 --> SQL
-    D5 --> SQL
+    CUST --> JOIN_THREAD
+    PROD --> JOIN_THREAD
+    TXN --> PROD_THREAD --> JOIN_THREAD --> FACT
+    JOIN_THREAD --> DC & DP & DD & DS & DSUP
 ```
-
-## Design Decisions & Trade-Offs
-
-| Decision | Rationale |
-|:---------|:----------|
-| **HybridJoin over batch join** | Enables near-real-time loading; reduces memory pressure by processing streams incrementally. |
-| **Star schema (not snowflake)** | Prioritizes query performance; denormalized dimensions eliminate multi-hop joins. |
-| **Threaded producer/consumer model** | Decouples data ingestion from transformation; allows backpressure handling. |
-| **Surrogate keys for dimensions** | Enables SCD handling and faster fact table joins via integer keys. |
-
-## Implementation Approach
-
-### ETL Engine (`hybrid_join.py`)
-
-The core of this system is a Python implementation of the **HybridJoin algorithm**:
-
-1. **Producer Thread**: Reads transactional CSV as a stream, simulating real-time ingestion.
-2. **Hash Table**: Maintains master data lookups (customer + product) for enrichment.
-3. **FIFO Queue**: Tracks tuple processing order for eviction and memory management.
-4. **Consumer Thread**: Probes hash table, enriches tuples, and inserts into the data warehouse.
-
-```python
-# Simplified flow
-stream_tuple = get_next_transaction()
-join_key = stream_tuple['Customer_ID']
-customer_data = hash_table.probe(join_key)
-enriched = merge(stream_tuple, customer_data)
-insert_to_fact_table(enriched)
-```
-
-### Star Schema (`Create-DW.sql`)
-
-- **Fact Table**: `fact_sales` — orderID, quantity, total_amount, foreign keys to all dimensions.
-- **Dimensions**: `dim_customer`, `dim_product`, `dim_date`, `dim_store`, `dim_supplier`.
-- **Indexed**: All foreign keys and common filter columns for query performance.
-
-### Analytical Queries (`queries.sql`)
-
-20 production-ready OLAP queries demonstrating:
-- Window functions (LAG, RANK, PARTITION BY)
-- Common Table Expressions (CTEs)
-- ROLLUP aggregations
-- Seasonal and trend analysis
-- Outlier detection
-
-## Results & Impact
-
-- **Unified Reporting**: Consolidated 3 siloed data sources (POS, CRM, Inventory) into one queryable system.
-- **Volume**: Processed 500K+ transactions with master data enrichment.
-- **Query Performance**: Star schema enables sub-second response for most dashboards.
-- **Extensibility**: Modular design allows adding new dimensions (e.g., promotions, geography).
-
-## Limitations & Next Iteration
-
-- **Batch-simulated streaming**: Current implementation simulates streaming via CSV; a production version would use Kafka or a message queue.
-- **Single-node**: No distributed processing; would integrate Spark for horizontal scalability.
-- **Manual schema evolution**: Future iteration would add schema registry / data catalog.
-
-## Repository Structure
-
-```
-├── hybrid_join.py              # HybridJoin ETL engine (Python)
-├── Create-DW.sql               # Star schema DDL (MySQL)
-├── queries.sql                 # 20 analytical OLAP queries
-├── customer_master_data.csv    # Customer dimension source
-├── product_master_data.csv     # Product dimension source
-├── transactional_data.csv      # Fact table source (25MB)
-└── README.md
-```
-
-## Tools & Technologies
-
-`Python` `MySQL` `Pandas` `Threading` `SQL` `Star Schema` `ETL` `OLAP`
-
-## How to Run
-
-1. **Prerequisites**: Python 3.7+, MySQL 5.7+, `pip install mysql-connector-python pandas`
-2. **Create database**: `mysql -u root -p < Create-DW.sql`
-3. **Run ETL**: `python hybrid_join.py` → enter MySQL credentials when prompted.
-4. **Run queries**: `mysql -u root -p walmart_dw < queries.sql`
 
 ---
 
-*Built by Aimal Khan — Data Engineer & Automation Specialist*
+## Star Schema
+
+| Table | Type | Description |
+|:------|:-----|:------------|
+| `fact_sales` | Fact | Order ID, keys to all dimensions, quantity, total amount |
+| `dim_customer` | Dimension | Customer demographics: gender, age, occupation, city category |
+| `dim_product` | Dimension | Product catalog with category and pricing |
+| `dim_date` | Dimension | Time dimension: year, quarter, month, day |
+| `dim_store` | Dimension | Store location and details |
+| `dim_supplier` | Dimension | Supplier information |
+| `STORE_QUARTERLY_SALES` | View | Pre-aggregated quarterly revenue by store |
+
+---
+
+## HybridJoin Algorithm
+
+The algorithm uses two concurrent threads:
+
+| Thread | Role |
+|:-------|:-----|
+| **Producer** | Reads `transactional_data.csv` row-by-row, adds tuples to a shared buffer |
+| **Join Processor** | Consumes buffer, performs in-memory hash join against master data, loads results into the star schema |
+
+**Parameters (tunable in `hybrid_join.py`):**
+
+| Parameter | Default | Description |
+|:----------|:--------|:------------|
+| Hash Table Size (`hs`) | 10,000 slots | In-memory hash table capacity |
+| Disk Partition Size (`vp`) | 500 tuples | Spillover threshold for disk-based partitioning |
+| Stream buffer delay | 0.01 seconds | Producer pacing to control memory pressure |
+
+---
+
+## Project Structure
+
+```
+retail-data-warehouse-design/
+├── Create-DW.sql                  # Star schema DDL (tables + view)
+├── hybrid_join.py                 # HybridJoin algorithm implementation
+├── queries.sql                    # 20 analytical OLAP queries
+├── customer_master_data.csv       # Customer master data (5,891 records)
+├── product_master_data.csv        # Product master data (3,631 records)
+├── transactional_data.csv         # Transaction stream data (~25MB)
+└── README.md
+```
+
+---
+
+## Quick Start
+
+**Prerequisites:** Python 3.7+, MySQL 5.7+
+
+```bash
+# 1. Install dependencies
+pip install mysql-connector-python pandas
+
+# 2. Create the data warehouse schema
+mysql -u root -p walmart_dw < Create-DW.sql
+
+# 3. Run the HybridJoin pipeline
+python hybrid_join.py
+# → Enter DB credentials when prompted
+```
+
+**Expected Output:**
+
+```
+HYBRIDJOIN Algorithm - Walmart Data Warehouse
+=============================================
+✓ Database connection successful!
+
+Loading master data...
+Loaded 5,891 customers and 3,631 products
+
+Starting stream processing...
+Processed: 100, Joined: 100
+Processed: 500, Joined: 500
+...
+HYBRIDJOIN Complete!
+Total tuples processed: XXXX | Total tuples joined: XXXX
+
+Data warehouse is ready for analysis.
+```
+
+---
+
+## Sample OLAP Queries
+
+```sql
+-- Top Revenue-Generating Product Categories
+SELECT dp.Product_Category, SUM(fs.total_amount) AS revenue
+FROM fact_sales fs
+JOIN dim_product dp ON fs.product_key = dp.product_key
+GROUP BY dp.Product_Category
+ORDER BY revenue DESC
+LIMIT 10;
+
+-- Customer Demographics: Revenue by City & Occupation
+SELECT dc.City_Category, dc.Occupation, SUM(fs.total_amount) AS total_spend
+FROM fact_sales fs
+JOIN dim_customer dc ON fs.customer_key = dc.customer_key
+GROUP BY dc.City_Category, dc.Occupation
+ORDER BY total_spend DESC;
+```
+
+> Full set of 20 analytical queries available in [`queries.sql`](queries.sql)
+
+---
+
+## Tools & Technologies
+
+`Python` `MySQL` `Pandas` `Threading` `Star Schema` `OLAP` `ETL` `Data Warehousing`
+
+---
+
+## Performance
+
+| Dataset Size | Processing Time |
+|:------------|:----------------|
+| < 10,000 transactions | < 1 minute |
+| 10,000 – 100,000 | 2–5 minutes |
+| > 100,000 | 10+ minutes |
+
+---
+
+*Built by [Aimal Khan](https://github.com/aimal-khan) — Data Engineer & Automation Specialist*
