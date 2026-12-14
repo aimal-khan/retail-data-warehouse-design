@@ -3,10 +3,20 @@
 > A near-real-time data warehouse implementation using the **HybridJoin** algorithm: concurrent producer-consumer threads stream, join, and load retail transaction data into a star schema optimized for OLAP analytics.
 
 [![Python](https://img.shields.io/badge/Python-3.7+-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org)
-[![MySQL](https://img.shields.io/badge/MySQL-5.7+-4479A1?style=flat-square&logo=mysql&logoColor=white)](https://www.mysql.com)
-[![Status](https://img.shields.io/badge/Status-Complete-22C55E?style=flat-square)]()
+[![MySQL](https://img.shields.io/badge/MySQL-8.0+-4479A1?style=flat-square&logo=mysql&logoColor=white)](https://www.mysql.com)
+
 
 ---
+
+## Check the sample without MySQL
+
+Run `python check_sample.py` from the repository root with Python 3. The [check](check_sample.py) matches each transaction to a customer and product, then sums quantity × unit price with decimal arithmetic.
+
+```text
+550,068 rows | 44,507,719.58 total sales
+```
+
+These totals describe the bundled CSVs. Use them to catch missing or duplicated rows after a fresh load. Database speed depends on the server and commit settings.
 
 ## Overview
 
@@ -100,43 +110,22 @@ retail-data-warehouse-design/
 
 ---
 
-## Quick Start
+## Load a fresh warehouse
 
-**Prerequisites:** Python 3.7+, MySQL 5.7+
+**Use a new, disposable MySQL 8 database.** [Create-DW.sql](Create-DW.sql) drops existing warehouse tables. The analytics queries use window functions and common table expressions. Run these commands from the repository root with a local demo account. The Python prompt echoes the password, so keep it off shared screens.
 
-```bash
-# 1. Install dependencies
-pip install mysql-connector-python pandas
-
-# 2. Create the data warehouse schema
-mysql -u root -p walmart_dw < Create-DW.sql
-
-# 3. Run the HybridJoin pipeline
+```sh
+python -m pip install mysql-connector-python pandas
+mysql -u demo -p -e "CREATE DATABASE walmart_dw"
+mysql -u demo -p walmart_dw < Create-DW.sql
 python hybrid_join.py
-# → Enter DB credentials when prompted
 ```
 
-**Expected Output:**
+Enter the same database and account when prompted. After the load, compare the fact table with the source check above before running the [20 analytical queries](queries.sql).
 
+```sql
+SELECT COUNT(*) AS rows_loaded, SUM(total_amount) AS sales FROM fact_sales;
 ```
-HYBRIDJOIN Algorithm - Walmart Data Warehouse
-=============================================
-✓ Database connection successful!
-
-Loading master data...
-Loaded 5,891 customers and 3,631 products
-
-Starting stream processing...
-Processed: 100, Joined: 100
-Processed: 500, Joined: 500
-...
-HYBRIDJOIN Complete!
-Total tuples processed: XXXX | Total tuples joined: XXXX
-
-Data warehouse is ready for analysis.
-```
-
----
 
 ## Sample OLAP Queries
 
@@ -158,23 +147,3 @@ ORDER BY total_spend DESC;
 ```
 
 > Full set of 20 analytical queries available in [`queries.sql`](queries.sql)
-
----
-
-## Tools & Technologies
-
-`Python` `MySQL` `Pandas` `Threading` `Star Schema` `OLAP` `ETL` `Data Warehousing`
-
----
-
-## Performance
-
-| Dataset Size | Processing Time |
-|:------------|:----------------|
-| < 10,000 transactions | < 1 minute |
-| 10,000 – 100,000 | 2–5 minutes |
-| > 100,000 | 10+ minutes |
-
----
-
-*Built by [Aimal Khan](https://github.com/aimal-khan) — Data Engineer & Automation Specialist*
